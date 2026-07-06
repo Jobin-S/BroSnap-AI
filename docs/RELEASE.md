@@ -3,16 +3,32 @@
 1. Ensure the working tree is clean and tests pass.
 2. Change the semantic version in the root `VERSION` file.
 3. Update release notes and commit the version change.
-4. On a Windows x64 release machine, run:
+4. Either run the `Windows installer` GitHub Actions workflow, or build locally on a Windows x64
+   release machine:
 
    ```powershell
-   .\scripts\build_release.ps1 -ModelSource "D:\Models\buffalo_l"
+   .\scripts\build_release.ps1
    ```
 
 5. Run `scripts\check_repo_clean.ps1`.
 6. Verify the generated SHA-256 file.
-7. Install on a clean Windows VM and test launch, processing, export, shutdown and upgrade.
-8. Upload the ignored `release\<version>\` files to an internal drive or GitHub Release.
+7. Install on a clean Windows VM and test launch, automatic model download, processing, export,
+   shutdown and upgrade.
+8. For tag builds, GitHub Actions uploads the installer and checksum to the GitHub Release. For local
+   builds, upload the ignored `release\<version>\` files manually.
+
+## Model download
+
+Release builds do not include model files. BroSnap downloads `buffalo_l.zip` from the official
+InsightFace GitHub release when the runtime model is missing:
+
+```text
+https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip
+```
+
+The backend validates the extracted files before using the model and stores them in
+`%LOCALAPPDATA%\BroSnap\models\buffalo_l`. First launch requires internet access unless the model is
+already present.
 
 ## Updates
 

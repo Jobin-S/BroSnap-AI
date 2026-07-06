@@ -9,6 +9,7 @@ from sqlalchemy import select
 def make_client(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("BROSNAP_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("BROSNAP_MODEL_DIR", str(tmp_path / "models"))
+    monkeypatch.setenv("BROSNAP_MODEL_DOWNLOAD_URL", "")
     import brosnap.config
     import brosnap.db
     import brosnap.api

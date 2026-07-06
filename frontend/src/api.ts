@@ -4,7 +4,7 @@ export type Face={id:string;photo_id:string;cluster_id?:string;quality_status:st
 export type Job={id:string;project_id:string;kind:string;status:string;progress:number;message?:string;cancel_requested:boolean;created_at:string;updated_at:string}
 export type KnownPerson={id:string;display_name:string;folder_name:string;category:string;notes?:string;representative_face_path?:string;representative_url?:string;embedding_count:number;created_at:string}
 export type VersionInfo={app_version:string;backend_version:string;schema_revision?:string;packaged:boolean;data_dir:string}
-export type ModelInfo={ready:boolean;error?:string;model_path:string;license:string;provisioning?:{ready:boolean;copied:boolean;missing:string[]}}
+export type ModelInfo={ready:boolean;error?:string;model_path:string;license:string;provisioning?:{ready:boolean;copied:boolean;downloaded?:boolean;missing:string[];source?:string|null;error?:string}}
 let apiBase=''
 let apiToken=''
 export const configureApi=(base:string,token:string)=>{apiBase=base.replace(/\/$/,'');apiToken=token}

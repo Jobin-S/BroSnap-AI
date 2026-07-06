@@ -45,6 +45,8 @@ def startup():
     model_provisioning = provision_model(
         settings.model_dir / settings.face_model,
         settings.bundled_model_dir / settings.face_model if settings.bundled_model_dir else None,
+        settings.model_download_url,
+        settings.model_download_sha256,
     )
     init_db()
     # Worker threads cannot survive an application restart. Preserve resumability

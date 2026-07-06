@@ -1,15 +1,21 @@
+param(
+    [string]$ModelDownloadUrl = "",
+    [string]$ModelDownloadSha256 = ""
+)
 . (Join-Path $PSScriptRoot "common.ps1")
+if (-not $ModelDownloadUrl) { $ModelDownloadUrl = Get-DefaultModelDownloadUrl }
 Assert-Command "npm"
 $version = Get-BroSnapVersion
 $required = @(
     "frontend\dist\index.html",
     "desktop\src-tauri\binaries\brosnap-backend-x86_64-pc-windows-msvc.exe",
-    "build\staging\resources\models\buffalo_l\det_10g.onnx",
     "build\staging\version\package.json"
 )
 foreach ($item in $required) { if (-not (Test-Path (Join-Path $RepoRoot $item))) { throw "Missing build input: $item" } }
 Push-Location (Join-Path $RepoRoot "desktop")
 try {
+    $env:BROSNAP_MODEL_DOWNLOAD_URL = $ModelDownloadUrl
+    $env:BROSNAP_MODEL_DOWNLOAD_SHA256 = $ModelDownloadSha256
     npm ci
     if ($LASTEXITCODE -ne 0) { throw "Tauri dependency installation failed." }
     npm exec tauri icon -- ../resources/brosnap-icon.svg --output src-tauri/icons

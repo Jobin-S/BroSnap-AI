@@ -14,8 +14,8 @@ cd ..
 ```
 
 `dev.ps1` starts FastAPI on `127.0.0.1:8765` and Vite on its development port. Vite proxies `/api`
-to FastAPI. Development data remains in `data\` and the development model belongs in
-`models\buffalo_l\`.
+to FastAPI. Development data remains in `data\`. If `models\buffalo_l\` is missing, BroSnap will try
+to download the official InsightFace model on backend startup.
 
 ## macOS/Linux
 
@@ -34,7 +34,7 @@ cd frontend && npm run dev
 
 ## Models
 
-Development expects these files directly under `models/buffalo_l/`:
+Development validates these files directly under `models/buffalo_l/`:
 
 - `1k3d68.onnx`
 - `2d106det.onnx`
@@ -42,7 +42,9 @@ Development expects these files directly under `models/buffalo_l/`:
 - `genderage.onnx`
 - `w600k_r50.onnx`
 
-Model files are never committed. Confirm the applicable InsightFace model terms before use.
+Model files are never committed. The default download URL is
+`https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip`. Confirm the
+applicable InsightFace model terms before use.
 
 ## Tests
 

@@ -28,16 +28,19 @@ cd ..
 .\scripts\dev.ps1
 ```
 
-Place a development buffalo_l pack at `models\buffalo_l\`. See [Developer setup](docs/DEV_SETUP.md).
+Development can either download the official InsightFace `buffalo_l` model on backend startup or use
+a local pack at `models\buffalo_l\`. See [Developer setup](docs/DEV_SETUP.md).
 
 ## Build the Windows installer
 
-Run on Windows x64 with Python 3.12, Node.js 20+, Rust stable MSVC, Visual Studio C++ Build Tools,
-and the accepted buffalo_l folder:
+Run on Windows x64 with Python 3.12, Node.js 20+, Rust stable MSVC and Visual Studio C++ Build Tools:
 
 ```powershell
-.\scripts\build_release.ps1 -ModelSource "D:\Models\buffalo_l"
+.\scripts\build_release.ps1
 ```
+
+The installer/app downloads `buffalo_l` from the official InsightFace GitHub release on first use:
+`https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip`.
 
 Output:
 

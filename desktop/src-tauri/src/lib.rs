@@ -32,6 +32,16 @@ fn runtime_data_dir() -> Result<PathBuf, String> {
         .ok_or_else(|| "Windows LOCALAPPDATA is unavailable".to_string())
 }
 
+fn model_download_url() -> &'static str {
+    option_env!("BROSNAP_MODEL_DOWNLOAD_URL").unwrap_or(
+        "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip",
+    )
+}
+
+fn model_download_sha256() -> Option<&'static str> {
+    option_env!("BROSNAP_MODEL_DOWNLOAD_SHA256").filter(|value| !value.is_empty())
+}
+
 fn stop_backend(state: &BackendState) {
     if let Ok(mut runtime) = state.0.lock() {
         if let Some(child) = runtime.child.as_mut() {
@@ -66,7 +76,13 @@ fn spawn_backend(app: &AppHandle) -> Result<(), String> {
             "--port",
             "0",
         ])
-        .env("BROSNAP_API_TOKEN", &token);
+        .env("BROSNAP_API_TOKEN", &token)
+        .env("BROSNAP_MODEL_DOWNLOAD_URL", model_download_url());
+    let command = if let Some(sha256) = model_download_sha256() {
+        command.env("BROSNAP_MODEL_DOWNLOAD_SHA256", sha256)
+    } else {
+        command
+    };
     let (mut events, child) = command.spawn().map_err(|error| error.to_string())?;
     {
         let mut runtime = state

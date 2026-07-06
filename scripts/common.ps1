@@ -11,6 +11,10 @@ function Assert-Command([string]$Name) {
     if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) { throw "Required command '$Name' was not found." }
 }
 
+function Get-DefaultModelDownloadUrl {
+    return "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip"
+}
+
 function Write-VersionPackage {
     $version = Get-BroSnapVersion
     $directory = Join-Path $script:RepoRoot "build\staging\version"

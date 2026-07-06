@@ -6,6 +6,7 @@ from brosnap.services import aligned_face_crop, bbox_iou, deduplicate_detections
 import numpy as np
 from types import SimpleNamespace
 import json
+import zipfile
 
 from brosnap.runtime import EXPECTED_MODEL_FILES, provision_model, windows_app_data
 import brosnap.sidecar as sidecar
@@ -70,9 +71,24 @@ def test_windows_appdata_and_atomic_model_provisioning(tmp_path, monkeypatch):
     for name in EXPECTED_MODEL_FILES:
         (bundled / name).write_bytes(name.encode())
     result = provision_model(runtime, bundled)
-    assert result == {"ready": True, "copied": True, "missing": []}
+    assert result == {"ready": True, "copied": True, "downloaded": False, "missing": [], "source": "bundled"}
     assert all((runtime / name).is_file() for name in EXPECTED_MODEL_FILES)
     assert provision_model(runtime, None)["copied"] is False
+
+
+def test_model_provisioning_downloads_and_validates_official_zip_shape(tmp_path):
+    archive = tmp_path / "buffalo_l.zip"
+    with zipfile.ZipFile(archive, "w") as zip_file:
+        for name in EXPECTED_MODEL_FILES:
+            zip_file.writestr(f"buffalo_l/{name}", name)
+
+    runtime = tmp_path / "runtime" / "models" / "buffalo_l"
+    result = provision_model(runtime, None, archive.as_uri())
+
+    assert result["ready"] is True
+    assert result["downloaded"] is True
+    assert result["source"] == "download"
+    assert all((runtime / name).is_file() for name in EXPECTED_MODEL_FILES)
 
 
 def test_sidecar_uses_dynamic_loopback_port_and_machine_readable_ready_line(monkeypatch):

@@ -38,7 +38,8 @@ export default function BackendGate({ children }: { children: React.ReactNode })
         const model = await api.model()
         if (!model.ready) {
           const missing = model.provisioning?.missing?.join(', ')
-          throw new Error(`${model.error || 'The buffalo_l model is unavailable.'}${missing ? ` Missing: ${missing}.` : ''} Reinstall BroSnap or restore the model pack in the local BroSnap models folder.`)
+          const provisioningError = model.provisioning?.error ? ` Download error: ${model.provisioning.error}.` : ''
+          throw new Error(`${model.error || 'The buffalo_l model is unavailable.'}${missing ? ` Missing: ${missing}.` : ''}${provisioningError} Check your internet connection and retry, or reinstall BroSnap.`)
         }
       }
       setState({ status: 'ready' })

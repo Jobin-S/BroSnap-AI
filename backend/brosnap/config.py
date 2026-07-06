@@ -3,7 +3,7 @@ from pathlib import Path
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from .runtime import default_data_dir, prepare_runtime_dirs
+from .runtime import DEFAULT_MODEL_DOWNLOAD_URL, default_data_dir, prepare_runtime_dirs
 
 
 class Settings(BaseSettings):
@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     data_dir: Path | None = None
     model_dir: Path | None = None
     bundled_model_dir: Path | None = None
+    model_download_url: str | None = DEFAULT_MODEL_DOWNLOAD_URL
+    model_download_sha256: str | None = None
     api_token: str | None = None
     host: str = "127.0.0.1"
     port: int = 8765
