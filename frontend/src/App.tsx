@@ -8,6 +8,7 @@ import Dashboard from './pages/Dashboard'
 import ProjectPage from './pages/ProjectPage'
 import ReviewPage from './pages/ReviewPage'
 import KnownPeople from './pages/KnownPeople'
+import SettingsPage from './pages/SettingsPage'
 
 export default function App() {
   const location = useLocation()
@@ -40,6 +41,7 @@ export default function App() {
         <Route path="/projects/:id" element={<ProjectPage />} />
         <Route path="/projects/:id/review" element={<ReviewPage />} />
         <Route path="/known" element={<KnownPeople />} />
+        <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<div className="empty"><h2>Nothing here yet.</h2><Link to="/">Return to projects</Link></div>} />
       </Routes>
     </motion.div></AnimatePresence></main>

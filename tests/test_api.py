@@ -91,3 +91,46 @@ def test_native_macos_folder_picker_returns_external_path(tmp_path, monkeypatch)
 
     assert result == {"path": str(selected), "cancelled": False}
     assert captured["command"][0] == "osascript"
+
+
+def test_version_schema_and_packaged_session_token(tmp_path, monkeypatch):
+    client = make_client(tmp_path, monkeypatch)
+    import brosnap.api
+    with client:
+        version = client.get("/api/version")
+        assert version.status_code == 200
+        assert version.json()["app_version"] == "0.1.0"
+        assert version.json()["schema_revision"] == "0001_current_schema"
+
+        brosnap.api.settings.api_token = "local-secret"
+        try:
+            assert client.get("/api/version").status_code == 401
+            authenticated = client.get("/api/version", headers={"X-BroSnap-Token": "local-secret"})
+            assert authenticated.status_code == 200
+            assert client.get("/api/version?token=local-secret").status_code == 200
+        finally:
+            brosnap.api.settings.api_token = None
+
+
+def test_legacy_database_is_stamped_backed_up_and_preserved(tmp_path, monkeypatch):
+    monkeypatch.setenv("BROSNAP_DATA_DIR", str(tmp_path / "legacy-data"))
+    import brosnap.config
+    import brosnap.db
+    importlib.reload(brosnap.config)
+    importlib.reload(brosnap.db)
+    from brosnap.models import Base, Project
+    from datetime import date
+
+    Base.metadata.create_all(brosnap.db.engine)
+    with brosnap.db.SessionLocal() as session:
+        project = Project(name="Legacy Event", slug="legacy-event", event_date=date(2026, 1, 1), input_folder=str(tmp_path), output_folder=str(tmp_path))
+        session.add(project)
+        session.commit()
+        project_id = project.id
+
+    brosnap.db.init_db()
+    assert brosnap.db.schema_revision() == "0001_current_schema"
+    with brosnap.db.SessionLocal() as session:
+        assert session.get(Project, project_id).name == "Legacy Event"
+    backups = list((tmp_path / "legacy-data" / "backups").glob("brosnap_pre_migration_*.db"))
+    assert len(backups) == 1

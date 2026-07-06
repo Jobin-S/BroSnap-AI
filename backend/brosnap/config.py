@@ -1,13 +1,19 @@
 from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from .runtime import default_data_dir, prepare_runtime_dirs
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="BROSNAP_", env_file=".env")
 
-    data_dir: Path = Path("data")
-    model_dir: Path = Path("models")
+    packaged: bool = False
+    data_dir: Path | None = None
+    model_dir: Path | None = None
+    bundled_model_dir: Path | None = None
+    api_token: str | None = None
     host: str = "127.0.0.1"
     port: int = 8765
     face_model: str = "buffalo_l"
@@ -19,15 +25,27 @@ class Settings(BaseSettings):
     cluster_eps: float = 0.38
     cluster_min_samples: int = 2
 
+    @model_validator(mode="after")
+    def resolve_runtime_paths(self):
+        if self.data_dir is None:
+            self.data_dir = default_data_dir(self.packaged)
+        if self.model_dir is None:
+            self.model_dir = self.data_dir / "models"
+        return self
+
     @property
     def database_url(self) -> str:
-        return f"sqlite:///{self.data_dir.resolve() / 'brosnap.db'}"
+        return f"sqlite:///{self.database_path}"
+
+    @property
+    def database_path(self) -> Path:
+        assert self.data_dir is not None
+        return self.data_dir.resolve() / "brosnap.db"
 
     def prepare(self) -> None:
-        self.data_dir.mkdir(parents=True, exist_ok=True)
+        assert self.data_dir is not None and self.model_dir is not None
+        prepare_runtime_dirs(self.data_dir)
         self.model_dir.mkdir(parents=True, exist_ok=True)
-        (self.data_dir / "projects").mkdir(exist_ok=True)
 
 
 settings = Settings()
-

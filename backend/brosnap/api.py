@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query
@@ -16,9 +17,10 @@ from sqlalchemy import desc, func, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from .config import settings
-from .db import SessionLocal, get_db, init_db
+from .db import SessionLocal, get_db, init_db, schema_revision
 from .models import AuditLog, Cluster, Face, Job, KnownEmbedding, KnownPerson, Photo, Project, ProjectStatus
 from .recognition import get_provider
+from .runtime import configure_logging, provision_model
 from .schemas import ClusterOut, ClusterUpdate, ExportRequest, FaceOut, JobOut, KnownPersonOut, MergeRequest, MoveFacesRequest, ProjectCreate, ProjectOut
 from .services import (
     _save_cluster_metrics,
@@ -30,13 +32,20 @@ from .services import (
     unique_slug,
 )
 from .utils import is_child_path, safe_slug
+from .version import APP_VERSION
 
-app = FastAPI(title="BroSnap API", version="0.1.0")
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["*"], allow_headers=["*"])
+shutdown_requested = threading.Event()
+model_provisioning: dict = {"ready": False, "copied": False, "missing": []}
 
 
-@app.on_event("startup")
 def startup():
+    global model_provisioning
+    assert settings.data_dir is not None and settings.model_dir is not None
+    configure_logging(settings.data_dir / "logs", settings.packaged)
+    model_provisioning = provision_model(
+        settings.model_dir / settings.face_model,
+        settings.bundled_model_dir / settings.face_model if settings.bundled_model_dir else None,
+    )
     init_db()
     # Worker threads cannot survive an application restart. Preserve resumability
     # by making interrupted jobs actionable instead of leaving them "running" forever.
@@ -47,6 +56,37 @@ def startup():
             .values(status="failed", message="Interrupted by an app restart. Start processing to resume.")
         )
         db.commit()
+
+
+def shutdown():
+    shutdown_requested.set()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    shutdown_requested.clear()
+    startup()
+    try:
+        yield
+    finally:
+        shutdown()
+
+
+app = FastAPI(title="BroSnap API", version=APP_VERSION, lifespan=lifespan)
+allowed_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+if settings.packaged:
+    allowed_origins.extend(["http://tauri.localhost", "https://tauri.localhost"])
+app.add_middleware(CORSMiddleware, allow_origins=allowed_origins, allow_methods=["*"], allow_headers=["*"])
+
+
+@app.middleware("http")
+async def require_local_session(request, call_next):
+    if settings.api_token and request.method != "OPTIONS":
+        supplied = request.headers.get("X-BroSnap-Token") or request.query_params.get("token")
+        if supplied != settings.api_token:
+            from fastapi.responses import JSONResponse
+            return JSONResponse({"detail": "Invalid local application session"}, status_code=401)
+    return await call_next(request)
 
 
 def get_project(project_id: str, db: Session) -> Project:
@@ -60,11 +100,22 @@ def serialize_project(db: Session, project: Project) -> ProjectOut:
 
 
 @app.get("/api/health")
-def health(): return {"status": "ok", "model": get_provider().metadata()}
+def health(): return {"status": "ok", "version": APP_VERSION, "model": get_provider().metadata()}
+
+
+@app.get("/api/version")
+def version_info():
+    return {
+        "app_version": APP_VERSION,
+        "backend_version": APP_VERSION,
+        "schema_revision": schema_revision(),
+        "packaged": settings.packaged,
+        "data_dir": str(settings.data_dir),
+    }
 
 
 @app.get("/api/model")
-def model_info(): return get_provider().metadata()
+def model_info(): return {**get_provider().metadata(), "provisioning": model_provisioning}
 
 
 @app.get("/api/filesystem")
@@ -166,7 +217,7 @@ def _run_processing(job_id: str):
         job.status = "running"; db.commit()
         def progress(value, message):
             db.refresh(job); job.progress, job.message = value, message; db.commit()
-        def cancelled(): db.refresh(job); return job.cancel_requested
+        def cancelled(): db.refresh(job); return job.cancel_requested or shutdown_requested.is_set()
         try:
             process_project(db, project, progress, cancelled)
             db.refresh(job); job.status = "cancelled" if job.cancel_requested else "completed"; job.progress = 1 if not job.cancel_requested else job.progress

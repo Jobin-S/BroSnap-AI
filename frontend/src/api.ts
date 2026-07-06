@@ -3,7 +3,15 @@ export type Cluster={id:string;project_id:string;code:string;display_name?:strin
 export type Face={id:string;photo_id:string;cluster_id?:string;quality_status:string;quality_score:number;crop_url:string;context_crop_url?:string;original_url:string;yaw?:number;auxiliary_match_confidence?:number}
 export type Job={id:string;project_id:string;kind:string;status:string;progress:number;message?:string;cancel_requested:boolean;created_at:string;updated_at:string}
 export type KnownPerson={id:string;display_name:string;folder_name:string;category:string;notes?:string;representative_face_path?:string;representative_url?:string;embedding_count:number;created_at:string}
-const json=async<T>(path:string,init?:RequestInit):Promise<T>=>{const res=await fetch(path,{...init,headers:{'Content-Type':'application/json',...init?.headers}});if(!res.ok){const body=await res.json().catch(()=>({detail:res.statusText}));throw new Error(body.detail||'Request failed')}return res.status===204?undefined as T:res.json()}
+export type VersionInfo={app_version:string;backend_version:string;schema_revision?:string;packaged:boolean;data_dir:string}
+export type ModelInfo={ready:boolean;error?:string;model_path:string;license:string;provisioning?:{ready:boolean;copied:boolean;missing:string[]}}
+let apiBase=''
+let apiToken=''
+export const configureApi=(base:string,token:string)=>{apiBase=base.replace(/\/$/,'');apiToken=token}
+export const apiUrl=(path:string,tokenInQuery=false)=>{const url=`${apiBase}${path.startsWith('/')?path:`/${path}`}`;if(!tokenInQuery||!apiToken)return url;return `${url}${url.includes('?')?'&':'?'}token=${encodeURIComponent(apiToken)}`}
+export const mediaUrl=(path?:string)=>path?apiUrl(path,true):''
+export const eventUrl=(path:string)=>apiUrl(path,true)
+const json=async<T>(path:string,init?:RequestInit):Promise<T>=>{const res=await fetch(apiUrl(path),{...init,headers:{'Content-Type':'application/json',...(apiToken?{'X-BroSnap-Token':apiToken}:{}),...init?.headers}});if(!res.ok){const body=await res.json().catch(()=>({detail:res.statusText}));throw new Error(body.detail||'Request failed')}return res.status===204?undefined as T:res.json()}
 export const api={
  projects:(archived=false)=>json<Project[]>(`/api/projects?include_archived=${archived}`),
  project:(id:string)=>json<Project>(`/api/projects/${id}`),
@@ -27,7 +35,8 @@ export const api={
  export:(id:string,crops:boolean)=>json<{export_path:string}>(`/api/projects/${id}/export`,{method:'POST',body:JSON.stringify({include_face_crops:crops})}),
  archive:(id:string)=>json(`/api/projects/${id}/archive`,{method:'POST'}),
  restore:(id:string)=>json(`/api/projects/${id}/restore`,{method:'POST'}),
- model:()=>json<{ready:boolean;error?:string;model_path:string;license:string}>('/api/model'),
+ model:()=>json<ModelInfo>('/api/model'),
+ version:()=>json<VersionInfo>('/api/version'),
  browse:(path:string)=>json<{path:string;parent?:string;writable:boolean;entries:{name:string;path:string;writable:boolean}[]}>(`/api/filesystem?path=${encodeURIComponent(path||'~')}`),
  pickFolder:(purpose:'input'|'output')=>json<{path:string|null;cancelled:boolean}>(`/api/filesystem/pick-folder?purpose=${purpose}`,{method:'POST'}),
 }

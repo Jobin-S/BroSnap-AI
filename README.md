@@ -1,43 +1,59 @@
 # BroSnap
 
-BroSnap is a private localhost application for grouping event photos by person, reviewing the results, and exporting person-wise folders. Source photos are referenced in place and never modified.
+BroSnap is a private desktop event-photo sorter. It detects and groups faces locally, supports
+operator review and known-person references, and exports original photos into person folders.
+Original photos are referenced in place and never modified.
 
-## Requirements
+## Architecture
 
-- Python 3.11 or 3.12
-- Node.js 20+
-- An InsightFace model pack installed separately for non-commercial evaluation
+- React, TypeScript and Vite operator interface
+- Python FastAPI, SQLAlchemy, SQLite and InsightFace processing sidecar
+- Tauri v2 Windows desktop shell
+- PyInstaller backend executable and NSIS x64 installer
+- Runtime data under `%LOCALAPPDATA%\BroSnap`
 
-InsightFace code is MIT licensed, but its supplied pretrained models are restricted to non-commercial research/evaluation. BroSnap does not download or redistribute them. Obtain permission or replace the recognition provider before commercial use.
+No photo, crop or embedding is uploaded to a cloud service. The packaged backend binds only to a
+random `127.0.0.1` port selected at launch.
 
-## Setup
+## Development
 
-```bash
-python3.12 -m venv .venv
-.venv/bin/pip install -e '.[dev,insightface]'
-cd frontend && npm install && npm run build && cd ..
+Install Python 3.12 and Node.js 20+, then:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python -m pip install -e ".[dev,insightface]"
+cd frontend
+npm install
+cd ..
+.\scripts\dev.ps1
 ```
 
-Place the accepted `buffalo_l` model pack at `models/buffalo_l/`. It should contain the ONNX model files, not another nested `buffalo_l` directory.
+Place a development buffalo_l pack at `models\buffalo_l\`. See [Developer setup](docs/DEV_SETUP.md).
 
-## Run
+## Build the Windows installer
 
-```bash
-.venv/bin/brosnap
+Run on Windows x64 with Python 3.12, Node.js 20+, Rust stable MSVC, Visual Studio C++ Build Tools,
+and the accepted buffalo_l folder:
+
+```powershell
+.\scripts\build_release.ps1 -ModelSource "D:\Models\buffalo_l"
 ```
 
-BroSnap opens at `http://127.0.0.1:8765`. Data defaults to `./data`; override it with `BROSNAP_DATA_DIR`.
+Output:
 
-For frontend development, run the API and Vite separately:
-
-```bash
-.venv/bin/uvicorn brosnap.api:app --app-dir backend --reload --port 8765
-cd frontend && npm run dev
+```text
+release\<version>\BroSnap_<version>_x64-setup.exe
+release\<version>\BroSnap_<version>_x64-setup.exe.sha256
 ```
 
-## Tests
+See [Windows packaging](docs/WINDOWS_PACKAGING.md) and [Release process](docs/RELEASE.md).
 
-```bash
-.venv/bin/pytest
-cd frontend && npm run build
+## Verification
+
+```powershell
+.\.venv\Scripts\python -m pytest
+cd frontend; npm run build; cd ..
+.\scripts\check_repo_clean.ps1
 ```
+
+Models, databases, user projects, logs, build output and installers are intentionally excluded from Git.

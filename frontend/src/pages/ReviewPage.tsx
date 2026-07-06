@@ -5,7 +5,7 @@ import {
   RefreshCw, RotateCcw, Save, Search, Sparkles, UserPlus, X,
 } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
-import { api, Cluster, Face } from '../api'
+import { api, Cluster, Face, mediaUrl } from '../api'
 
 const categories = ['Staff', 'Student', 'Guest', 'Speaker', 'Other']
 type Queue = 'confident' | 'attention' | 'unknown' | 'reviewed' | 'low'
@@ -127,7 +127,7 @@ export default function ReviewPage() {
       <div className="cluster-list">
         {isLoading && <p className="rail-message">Loading people…</p>}
         {visible.map(cluster => <button key={cluster.id} className={cluster.id === selected ? 'active' : ''} onClick={() => setSelected(cluster.id)}>
-          {cluster.representative_url ? <img src={cluster.representative_url} /> : <div />}
+          {cluster.representative_url ? <img src={mediaUrl(cluster.representative_url)} /> : <div />}
           <span><strong>{cluster.display_name || cluster.code}</strong><small>{cluster.face_count} clear faces · {cluster.photo_count} photos</small></span>
           {cluster.review_queue === 'confident' ? <Sparkles /> : cluster.status === 'named' ? <Check /> : null}
         </button>)}
@@ -157,7 +157,7 @@ export default function ReviewPage() {
               <button className="ghost" onClick={() => setMergeState({ sourceId: current.id })}><Merge />Merge group <kbd>M</kbd></button>
               <button className="ghost" onClick={() => markUnknown.mutate()}><X />Mark unknown <kbd>U</kbd></button>
             </div>
-            {similar.length > 0 && <div className="similar-groups"><small>POSSIBLE DUPLICATES</small>{similar.slice(0, 3).map(candidate => <button key={candidate.id} onClick={() => setMergeState({ sourceId: candidate.id, targetId: current.id })}><img src={candidate.representative_url} /><span>{candidate.display_name || candidate.code}<b>{candidate.face_count} faces · Compare and merge</b></span></button>)}</div>}
+            {similar.length > 0 && <div className="similar-groups"><small>POSSIBLE DUPLICATES</small>{similar.slice(0, 3).map(candidate => <button key={candidate.id} onClick={() => setMergeState({ sourceId: candidate.id, targetId: current.id })}><img src={mediaUrl(candidate.representative_url)} /><span>{candidate.display_name || candidate.code}<b>{candidate.face_count} faces · Compare and merge</b></span></button>)}</div>}
             {selectedFaces.length > 0 && <div className="selection-actions"><strong>{selectedFaces.length} face{selectedFaces.length > 1 ? 's' : ''} selected</strong><button onClick={() => move.mutate('unknown')}>Move to a new person</button><button onClick={() => move.mutate('low_confidence')}>Move to low quality</button></div>}
             <div className="review-nav"><button disabled={position <= 0} onClick={() => setSelected(visible[position - 1].id)}><ChevronLeft /></button><button disabled={position >= visible.length - 1} onClick={() => setSelected(visible[position + 1].id)}><ChevronRight /></button></div>
           </aside>
@@ -184,8 +184,8 @@ function ReviewCanvas({ cluster, faces, selectedFaces, setSelectedFaces }: { clu
   useEffect(() => setHero(0), [cluster.id])
   const active = faces[hero]
   return <section className="review-canvas">
-    <div className="photo-stage">{active ? <img src={active.original_url} /> : <div className="no-photo"><Image />No preview</div>}<span>{cluster.photo_count} ORIGINAL PHOTOS</span></div>
-    <div className="face-strip"><div><strong>Detected faces</strong><small>⌘-click any face that does not belong.</small></div><div className="faces">{faces.map((face, index) => <button key={face.id} className={`${hero === index ? 'active' : ''} ${selectedFaces.includes(face.id) ? 'selected' : ''}`} onClick={event => { if (event.metaKey || event.ctrlKey) setSelectedFaces(selectedFaces.includes(face.id) ? selectedFaces.filter(id => id !== face.id) : [...selectedFaces, face.id]); else setHero(index) }}><img src={face.crop_url} />{face.quality_status === 'auxiliary' && <em>PROFILE / LOW QUALITY</em>}<i /></button>)}</div></div>
+    <div className="photo-stage">{active ? <img src={mediaUrl(active.original_url)} /> : <div className="no-photo"><Image />No preview</div>}<span>{cluster.photo_count} ORIGINAL PHOTOS</span></div>
+    <div className="face-strip"><div><strong>Detected faces</strong><small>⌘-click any face that does not belong.</small></div><div className="faces">{faces.map((face, index) => <button key={face.id} className={`${hero === index ? 'active' : ''} ${selectedFaces.includes(face.id) ? 'selected' : ''}`} onClick={event => { if (event.metaKey || event.ctrlKey) setSelectedFaces(selectedFaces.includes(face.id) ? selectedFaces.filter(id => id !== face.id) : [...selectedFaces, face.id]); else setHero(index) }}><img src={mediaUrl(face.crop_url)} />{face.quality_status === 'auxiliary' && <em>PROFILE / LOW QUALITY</em>}<i /></button>)}</div></div>
   </section>
 }
 
@@ -196,7 +196,7 @@ function LowQualityTray({ projectId, faces, clusters, refresh }: { projectId: st
   const promote = useMutation({ mutationFn: () => api.promoteLowQuality(projectId, selected, target || undefined), onSuccess: () => { setSelected([]); refresh() } })
   return <section className="low-quality-tray">
     <header><div><span>OPTIONAL RECOVERY</span><h2>Low-quality faces</h2><p>These blurry, tiny, or poorly lit detections are ignored by people counts and exports.</p></div><div><select value={target} onChange={event => setTarget(event.target.value)}><option value="">Create a new unknown person</option>{sortedClusters.map(cluster => <option value={cluster.id} key={cluster.id}>{cluster.display_name || cluster.code}</option>)}</select><button className="primary" disabled={!selected.length || promote.isPending} onClick={() => promote.mutate()}>Recover {selected.length || ''} face{selected.length === 1 ? '' : 's'}</button></div></header>
-    <div className="low-face-grid">{faces.map(face => <button className={selected.includes(face.id) ? 'selected' : ''} key={face.id} onClick={() => setSelected(selected.includes(face.id) ? selected.filter(id => id !== face.id) : [...selected, face.id])}><img src={face.crop_url} /><span>{Math.round(face.quality_score * 100)}% quality</span></button>)}</div>
+    <div className="low-face-grid">{faces.map(face => <button className={selected.includes(face.id) ? 'selected' : ''} key={face.id} onClick={() => setSelected(selected.includes(face.id) ? selected.filter(id => id !== face.id) : [...selected, face.id])}><img src={mediaUrl(face.crop_url)} /><span>{Math.round(face.quality_score * 100)}% quality</span></button>)}</div>
   </section>
 }
 
@@ -229,5 +229,5 @@ function MergeDialog({ source, initialTargetId, clusters, projectId, close, done
 }
 
 function PersonMergePreview({ cluster, label }: { cluster: Cluster; label: string }) {
-  return <div className="merge-person"><span>{label}</span>{cluster.representative_url ? <img src={cluster.representative_url} /> : <div className="merge-person-empty" />}<strong>{cluster.display_name || cluster.code}</strong><small>{cluster.face_count} clear faces · {cluster.photo_count} photos</small></div>
+  return <div className="merge-person"><span>{label}</span>{cluster.representative_url ? <img src={mediaUrl(cluster.representative_url)} /> : <div className="merge-person-empty" />}<strong>{cluster.display_name || cluster.code}</strong><small>{cluster.face_count} clear faces · {cluster.photo_count} photos</small></div>
 }

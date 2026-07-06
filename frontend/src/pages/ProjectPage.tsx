@@ -13,7 +13,7 @@ import {
   Users,
 } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
-import { api, Job } from '../api'
+import { api, eventUrl, Job } from '../api'
 
 const terminalStatuses = new Set(['completed', 'failed', 'cancelled'])
 
@@ -39,7 +39,7 @@ export default function ProjectPage() {
 
   useEffect(() => {
     if (!current || terminalStatuses.has(current.status)) return
-    const stream = new EventSource(`/api/jobs/${current.id}/events`)
+    const stream = new EventSource(eventUrl(`/api/jobs/${current.id}/events`))
     stream.onmessage = event => {
       const update = JSON.parse(event.data) as Job
       setLiveJob(update)

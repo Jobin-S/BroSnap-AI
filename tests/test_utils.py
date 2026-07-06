@@ -5,6 +5,11 @@ from brosnap.services import cosine_dbscan_min2
 from brosnap.services import aligned_face_crop, bbox_iou, deduplicate_detections, needs_adaptive_pass
 import numpy as np
 from types import SimpleNamespace
+import json
+
+from brosnap.runtime import EXPECTED_MODEL_FILES, provision_model, windows_app_data
+import brosnap.sidecar as sidecar
+from brosnap.sidecar import bind_loopback, readiness_message
 
 
 def test_safe_slug_normalizes_names():
@@ -54,3 +59,39 @@ def test_aligned_crop_is_square_and_edge_fallback_is_not_empty():
     assert aligned_face_crop(image, landmarks, (20, 20, 70, 80)).shape == (112, 112, 3)
     fallback = aligned_face_crop(image, None, (-10, -10, 30, 30))
     assert fallback.size > 0
+
+
+def test_windows_appdata_and_atomic_model_provisioning(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
+    assert windows_app_data() == tmp_path / "Local" / "BroSnap"
+    bundled = tmp_path / "bundle" / "buffalo_l"
+    runtime = tmp_path / "Local" / "BroSnap" / "models" / "buffalo_l"
+    bundled.mkdir(parents=True)
+    for name in EXPECTED_MODEL_FILES:
+        (bundled / name).write_bytes(name.encode())
+    result = provision_model(runtime, bundled)
+    assert result == {"ready": True, "copied": True, "missing": []}
+    assert all((runtime / name).is_file() for name in EXPECTED_MODEL_FILES)
+    assert provision_model(runtime, None)["copied"] is False
+
+
+def test_sidecar_uses_dynamic_loopback_port_and_machine_readable_ready_line(monkeypatch):
+    calls = []
+    class FakeSocket:
+        def setsockopt(self, *args): calls.append(("setsockopt", args))
+        def bind(self, address): calls.append(("bind", address))
+        def listen(self, backlog): calls.append(("listen", backlog))
+        def getsockname(self): return ("127.0.0.1", 49152)
+        def close(self): pass
+    monkeypatch.setattr(sidecar.socket, "socket", lambda *_: FakeSocket())
+    listener = bind_loopback(0)
+    try:
+        host, port = listener.getsockname()
+        assert host == "127.0.0.1"
+        assert port > 0
+        assert ("bind", ("127.0.0.1", 0)) in calls
+        prefix, payload = readiness_message(port, "0.1.0").split(" ", 1)
+        assert prefix == "BROSNAP_READY"
+        assert json.loads(payload) == {"port": port, "version": "0.1.0"}
+    finally:
+        listener.close()

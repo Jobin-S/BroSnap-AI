@@ -404,6 +404,41 @@ strong,
   margin-bottom: 0;
 }
 
+.backend-gate {
+  min-height: 100vh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 40px;
+  background: #10100f;
+  color: #eeeae5;
+  text-align: center;
+}
+.backend-gate-mark { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 12px; background: #e34835; font: 700 24px Manrope; }
+.backend-gate > svg { width: 22px; color: #d39a58; }
+.backend-gate h1 { margin: 3px 0 0; font: 600 24px Manrope; }
+.backend-gate p { max-width: 520px; margin: 0; color: #8d8982; font-size: 12px; line-height: 1.5; }
+.backend-gate small { margin-top: 8px; color: #66635e; font-size: 9px; }
+.spin { animation: backend-spin 1s linear infinite; }
+@keyframes backend-spin { to { transform: rotate(360deg); } }
+
+.settings-page { max-width: 1050px; }
+.settings-lines { border-top: 1px solid var(--line); }
+.setting-line { display: grid; grid-template-columns: 38px minmax(0,1fr) 24px; gap: 16px; align-items: center; min-height: 96px; border-bottom: 1px solid var(--line); }
+.setting-line > i { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: #20201e; color: #918d86; }
+.setting-line > i svg, .setting-ok { width: 16px; }
+.setting-line > div { display: grid; gap: 5px; min-width: 0; }
+.setting-line span { color: #77736d; font-size: 9px; letter-spacing: .09em; text-transform: uppercase; }
+.setting-line strong { overflow: hidden; color: #e0dbd4; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.setting-line small { color: #76726c; font-size: 10px; }
+.setting-ok { color: #70a984; }
+.model-license { display: flex; gap: 12px; align-items: flex-start; margin-top: 28px; padding: 16px; border-left: 2px solid #c58a40; background: #28231c; color: #c89a61; }
+.model-license svg { width: 17px; }
+.model-license p { display: grid; gap: 5px; margin: 0; }
+.model-license strong { font-size: 11px; }
+.model-license span { color: #91877a; font-size: 10px; }
+
 .similar-groups img {
   width: 36px;
   height: 36px;
