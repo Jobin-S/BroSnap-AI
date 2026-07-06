@@ -14,8 +14,8 @@
 6. Verify the generated SHA-256 file.
 7. Install on a clean Windows VM and test launch, automatic model download, processing, export,
    shutdown and upgrade.
-8. For tag builds, GitHub Actions uploads the installer and checksum to the GitHub Release. For local
-   builds, upload the ignored `release\<version>\` files manually.
+8. GitHub Actions uploads the installer and checksum to the GitHub Release named `v<VERSION>`. For
+   local builds, upload the ignored `release\<version>\` files manually.
 
 ## Model download
 
