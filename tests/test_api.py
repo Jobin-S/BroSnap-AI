@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 from sqlalchemy import select
 
 
@@ -72,6 +73,56 @@ def test_processing_failure_is_recorded_after_transaction_rollback(tmp_path, mon
         saved = db.get(Job, job_id)
         assert saved.status == "failed"
         assert saved.message == "simulated processing failure"
+
+
+def test_export_retries_temporary_sqlite_lock(tmp_path, monkeypatch):
+    make_client(tmp_path, monkeypatch)
+    calls = {"count": 0}
+    import brosnap.api
+    from brosnap.models import Job, Project
+    from datetime import date
+
+    brosnap.api.init_db()
+    with brosnap.api.SessionLocal() as db:
+        project = Project(
+            name="Retry Export",
+            slug="retry-export",
+            event_date=date(2026, 7, 6),
+            input_folder=str(tmp_path),
+            output_folder=str(tmp_path / "exports"),
+        )
+        db.add(project)
+        db.flush()
+        job = Job(project_id=project.id, kind="export", message="Waiting")
+        db.add(job)
+        db.commit()
+        job_id = job.id
+
+    original = brosnap.api.create_export
+    monkeypatch.setattr(brosnap.api.time, "sleep", lambda _seconds: None)
+
+    def locked_once(_db, _project, _include_face_crops, _progress):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise OperationalError("insert", {}, Exception("database is locked"))
+        return SimpleNamespace(
+            id="export-id",
+            status="completed",
+            export_path=str(tmp_path / "exports"),
+            manifest_path=str(tmp_path / "exports" / "manifest.json"),
+        )
+
+    brosnap.api.create_export = locked_once
+    try:
+        brosnap.api._run_export(job_id, False)
+    finally:
+        brosnap.api.create_export = original
+
+    assert calls["count"] == 2
+
+    with brosnap.api.SessionLocal() as db:
+        saved = db.get(Job, job_id)
+        assert saved.status == "completed"
 
 
 def test_native_macos_folder_picker_returns_external_path(tmp_path, monkeypatch):

@@ -45,6 +45,12 @@ export default function ProjectPage() {
       setLiveJob(update)
       if (terminalStatuses.has(update.status)) {
         stream.close()
+        if (update.kind === 'import' && update.status === 'completed') {
+          setNotice(update.message || 'Import complete')
+        }
+        if (update.kind === 'export' && update.status === 'completed') {
+          setNotice(update.message || 'Export complete')
+        }
         qc.invalidateQueries({ queryKey: ['project', id] })
         qc.invalidateQueries({ queryKey: ['jobs', id] })
         qc.invalidateQueries({ queryKey: ['clusters', id] })
@@ -55,9 +61,9 @@ export default function ProjectPage() {
 
   const importer = useMutation({
     mutationFn: () => api.importPhotos(id),
-    onSuccess: (result: any) => {
-      setNotice(`${result.imported} photos imported · ${result.duplicates} duplicates skipped`)
-      qc.invalidateQueries({ queryKey: ['project', id] })
+    onSuccess: job => {
+      setLiveJob(job)
+      qc.invalidateQueries({ queryKey: ['jobs', id] })
     },
   })
   const processor = useMutation({
@@ -69,14 +75,16 @@ export default function ProjectPage() {
   })
   const exporter = useMutation({
     mutationFn: (crops: boolean) => api.export(id, crops),
-    onSuccess: result => {
-      setNotice(`Export complete: ${result.export_path}`)
-      qc.invalidateQueries({ queryKey: ['project', id] })
+    onSuccess: job => {
+      setLiveJob(job)
+      qc.invalidateQueries({ queryKey: ['jobs', id] })
     },
   })
 
   const progressLabel = useMemo(() => {
     if (!current) return ''
+    if (current.kind === 'import') return current.status === 'completed' ? 'IMPORT COMPLETE' : 'IMPORTING PHOTOS'
+    if (current.kind === 'export') return current.status === 'completed' ? 'EXPORT COMPLETE' : 'EXPORTING FOLDERS'
     if (current.progress < .75) return 'DETECTING FACES'
     if (current.progress < 1) return 'GROUPING PEOPLE'
     return 'PROCESSING COMPLETE'
@@ -85,6 +93,9 @@ export default function ProjectPage() {
   if (isLoading || !project) return <div className="loading">Opening project…</div>
   const canReview = project.total_clusters > 0
   const processing = current && ['queued', 'running'].includes(current.status)
+  const importing = processing && current?.kind === 'import'
+  const exporting = processing && current?.kind === 'export'
+  const detecting = processing && current?.kind === 'processing'
   const visibleError = current?.status === 'failed' ? current.message : null
 
   return <div className="page">
@@ -116,10 +127,10 @@ export default function ProjectPage() {
 
     <section className="workflow">
       <div className="section-title"><span>WORKFLOW</span><h2>Next actions</h2></div>
-      <Action n="01" icon={<FolderInput />} title="Import photos" detail={project.input_folder} action={importer.isPending ? 'Importing…' : 'Scan folder'} onClick={() => importer.mutate()} disabled={importer.isPending} />
-      <Action n="02" icon={<Play />} title="Detect and group people" detail="Runs privately on this computer. Processing can be resumed." action={processing ? 'Processing…' : project.total_faces ? 'Resume processing' : 'Start processing'} onClick={() => processor.mutate()} disabled={processor.isPending || !!processing} />
+      <Action n="01" icon={<FolderInput />} title="Import photos" detail={project.input_folder} action={importer.isPending || importing ? 'Importing…' : 'Scan folder'} onClick={() => importer.mutate()} disabled={importer.isPending || !!importing} />
+      <Action n="02" icon={<Play />} title="Detect and group people" detail="Runs privately on this computer. Processing can be resumed." action={detecting ? 'Processing…' : project.total_faces ? 'Resume processing' : 'Start processing'} onClick={() => processor.mutate()} disabled={processor.isPending || !!processing} />
       <Action n="03" icon={<ScanFace />} title="Review people" detail={`${project.total_clusters} groups · ${project.unknown_people} still unknown`} action="Open review" href={`/projects/${project.id}/review`} disabled={!canReview} />
-      <Action n="04" icon={<RefreshCw />} title="Export folders" detail="Versioned export with originals and reports." action={exporter.isPending ? 'Exporting…' : 'Export now'} onClick={() => exporter.mutate(false)} disabled={!canReview || exporter.isPending} />
+      <Action n="04" icon={<RefreshCw />} title="Export folders" detail="Versioned export with originals and reports." action={exporter.isPending || exporting ? 'Exporting…' : 'Export now'} onClick={() => exporter.mutate(false)} disabled={!canReview || exporter.isPending || !!exporting} />
     </section>
 
     <section className="project-details">

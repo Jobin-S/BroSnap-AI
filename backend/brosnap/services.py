@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 from PIL import ExifTags, Image
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from .config import settings
 from .models import Cluster, ExportRun, Face, KnownPerson, Photo, Project, ProjectStatus
@@ -186,22 +186,28 @@ def unique_slug(db: Session, name: str) -> str:
     return candidate
 
 
-def import_photos(db: Session, project: Project) -> dict:
+def import_photos(db: Session, project: Project, progress=None) -> dict:
+    def update_progress(value: float, message: str) -> None:
+        if progress:
+            progress(value, message)
+
     root = Path(project.input_folder).expanduser().resolve()
     if not root.is_dir():
         raise ValueError("Input folder does not exist or is not a directory")
-    paths = root.rglob("*") if project.recursive else root.glob("*")
+    update_progress(0.02, "Scanning source folder")
+    paths = [path for path in (root.rglob("*") if project.recursive else root.glob("*")) if path.is_file()]
     imported = duplicates = unsupported = failed = 0
-    for path in paths:
-        if not path.is_file():
-            continue
+    total = max(len(paths), 1)
+    for index, path in enumerate(paths, start=1):
         if path.suffix.lower() not in SUPPORTED:
             unsupported += 1
+            update_progress(0.02 + (index / total) * 0.88, f"Scanned {index} of {len(paths)} files")
             continue
         try:
             digest = hash_file(path)
             if db.scalar(select(Photo.id).where(Photo.project_id == project.id, Photo.file_hash == digest)):
                 duplicates += 1
+                update_progress(0.02 + (index / total) * 0.88, f"Scanned {index} of {len(paths)} files")
                 continue
             with Image.open(path) as image:
                 width, height = image.size
@@ -217,9 +223,13 @@ def import_photos(db: Session, project: Project) -> dict:
             imported += 1
         except Exception:
             failed += 1
+        update_progress(0.02 + (index / total) * 0.88, f"Scanned {index} of {len(paths)} files")
+    update_progress(0.94, "Saving imported photos")
     project.status = ProjectStatus.PHOTOS_IMPORTED.value
     db.commit()
-    return {"imported": imported, "duplicates": duplicates, "unsupported": unsupported, "failed": failed}
+    result = {"imported": imported, "duplicates": duplicates, "unsupported": unsupported, "failed": failed}
+    update_progress(1.0, f"Import complete: {imported} imported, {duplicates} duplicates skipped")
+    return result
 
 
 def _quality(image: np.ndarray, bbox, confidence: float) -> tuple[float, float, float, str]:
@@ -437,33 +447,71 @@ def match_known_people(db: Session, project: Project) -> None:
     db.commit()
 
 
-def create_export(db: Session, project: Project, include_face_crops: bool) -> ExportRun:
+def create_export(db: Session, project: Project, include_face_crops: bool, progress=None) -> ExportRun:
+    def update_progress(value: float, message: str) -> None:
+        if progress:
+            progress(value, message)
+
+    update_progress(0.02, "Preparing export")
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     root = Path(project.output_folder).expanduser().resolve() / safe_slug(project.name) / f"export_{stamp}"
-    root.mkdir(parents=True, exist_ok=False)
     run = ExportRun(project_id=project.id, export_path=str(root), include_face_crops=include_face_crops)
     db.add(run); db.flush()
+    root.mkdir(parents=True, exist_ok=False)
+    db.commit()
+    update_progress(0.08, "Created export folder")
     manifest = {"project": project.name, "created_at": datetime.now(timezone.utc).isoformat(), "people": [], "skipped": []}
-    clusters = list(db.scalars(select(Cluster).where(Cluster.project_id == project.id)))
+    clusters = list(db.scalars(
+        select(Cluster)
+        .options(selectinload(Cluster.faces).selectinload(Face.photo))
+        .where(Cluster.project_id == project.id)
+        .where(Cluster.status != "low_confidence")
+        .order_by(Cluster.category, Cluster.display_name, Cluster.code)
+    ))
     used_names: dict[tuple[str, str], int] = {}
-    for cluster in clusters:
+    total_clusters = max(len(clusters), 1)
+    for index, cluster in enumerate(clusters, start=1):
         category = cluster.category if cluster.status not in {"unknown", "low_confidence"} else ("Unknown" if cluster.status == "unknown" else "Low_Confidence")
         base = safe_slug(cluster.display_name or cluster.code)
         key = (category, base); used_names[key] = used_names.get(key, 0) + 1
         folder_name = base if used_names[key] == 1 else f"{base}_{used_names[key]}"
         person_root, full_root = root / category / folder_name, root / category / folder_name / "full_photos"
         full_root.mkdir(parents=True, exist_ok=True)
-        copied, seen = [], set()
+        copied, skipped, seen = [], [], set()
         for face in cluster.faces:
             source = Path(face.photo.file_path)
             if source.exists() and source not in seen:
                 destination = full_root / source.name
                 if destination.exists(): destination = full_root / f"{source.stem}_{face.photo.file_hash[:8]}{source.suffix}"
                 shutil.copy2(source, destination); seen.add(source); copied.append(str(destination.relative_to(root)))
-            elif not source.exists(): manifest["skipped"].append({"path": str(source), "reason": "missing source"})
+            elif not source.exists():
+                item = {
+                    "cluster_id": cluster.id,
+                    "name": cluster.display_name or cluster.code,
+                    "path": str(source),
+                    "reason": "missing source",
+                }
+                skipped.append(item)
+                manifest["skipped"].append(item)
             if include_face_crops and Path(face.crop_path).exists():
                 crop_root = person_root / "face_crops"; crop_root.mkdir(exist_ok=True); shutil.copy2(face.crop_path, crop_root / Path(face.crop_path).name)
-        manifest["people"].append({"cluster_id": cluster.id, "name": cluster.display_name or cluster.code, "category": category, "photos": copied})
+        manifest["people"].append({
+            "cluster_id": cluster.id,
+            "code": cluster.code,
+            "name": cluster.display_name or cluster.code,
+            "category": category,
+            "status": cluster.status,
+            "folder": str(person_root.relative_to(root)),
+            "face_count": len(cluster.faces),
+            "copied_count": len(copied),
+            "skipped_count": len(skipped),
+            "photos": copied,
+        })
+        update_progress(
+            0.08 + (index / total_clusters) * 0.82,
+            f"Exported {index} of {len(clusters)} people",
+        )
+    update_progress(0.92, "Writing reports")
     clear_faces = db.scalar(select(func.count(Face.id)).where(Face.project_id == project.id, Face.quality_status == "valid")) or 0
     auxiliary_attached = db.scalar(select(func.count(Face.id)).where(Face.project_id == project.id, Face.quality_status == "auxiliary", Face.cluster_id.is_not(None))) or 0
     unresolved = db.scalar(select(func.count(Face.id)).where(Face.project_id == project.id, Face.cluster_id.is_(None), Face.quality_status.in_(["auxiliary", "low_confidence"]))) or 0
@@ -473,9 +521,16 @@ def create_export(db: Session, project: Project, include_face_crops: bool) -> Ex
     (reports / "report.json").write_text(json.dumps(report, indent=2))
     with (reports / "report.csv").open("w", newline="") as handle:
         writer = csv.writer(handle); writer.writerow(report.keys()); writer.writerow(report.values())
+    with (reports / "people.csv").open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["name", "code", "category", "status", "folder", "face_count", "copied_count", "skipped_count"])
+        writer.writeheader()
+        for person in manifest["people"]:
+            writer.writerow({key: person[key] for key in writer.fieldnames})
     run.status, run.manifest_path = "completed", str(manifest_path)
     project.status = ProjectStatus.EXPORTED.value
-    db.commit(); return run
+    db.commit()
+    update_progress(1.0, f"Export complete: {root}")
+    return run
 
 
 def project_counts(db: Session, project: Project) -> dict:

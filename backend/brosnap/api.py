@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import desc, func, select, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, selectinload
 
 from .config import settings
@@ -207,10 +209,51 @@ def create_project(body: ProjectCreate, db: Session = Depends(get_db)):
 def project_detail(project_id: str, db: Session = Depends(get_db)): return serialize_project(db, get_project(project_id, db))
 
 
-@app.post("/api/projects/{project_id}/import")
+@app.post("/api/projects/{project_id}/import", response_model=JobOut, status_code=202)
 def run_import(project_id: str, db: Session = Depends(get_db)):
-    try: return import_photos(db, get_project(project_id, db))
-    except ValueError as exc: raise HTTPException(400, str(exc))
+    project = get_project(project_id, db)
+    active = db.scalar(select(Job).where(Job.project_id == project.id, Job.kind == "import", Job.status.in_(["queued", "running"])))
+    if active:
+        return active
+    job = Job(project_id=project.id, kind="import", message="Waiting to import")
+    db.add(job)
+    db.commit()
+    threading.Thread(target=_run_import, args=(job.id,), daemon=True).start()
+    return job
+
+
+def _run_import(job_id: str):
+    with SessionLocal() as db:
+        job = db.get(Job, job_id)
+        project = db.get(Project, job.project_id)
+        job.status = "running"
+        job.progress = 0.01
+        job.message = "Starting import"
+        db.commit()
+
+        def progress(value, message):
+            db.refresh(job)
+            job.progress = value
+            job.message = message
+            db.commit()
+
+        try:
+            result = import_photos(db, project, progress)
+            job.status = "completed"
+            job.progress = 1
+            job.message = (
+                f"Import complete: {result['imported']} imported, "
+                f"{result['duplicates']} duplicates skipped"
+            )
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            with SessionLocal() as failure_db:
+                failed = failure_db.get(Job, job_id)
+                failed.status = "failed"
+                failed.progress = 0
+                failed.message = str(exc)
+                failure_db.commit()
 
 
 def _run_processing(job_id: str):
@@ -520,13 +563,88 @@ def delete_known_person(person_id: str, db: Session = Depends(get_db)):
     db.delete(person); db.commit()
 
 
-@app.post("/api/projects/{project_id}/export")
+@app.post("/api/projects/{project_id}/export", response_model=JobOut, status_code=202)
 def export_project(project_id: str, body: ExportRequest, db: Session = Depends(get_db)):
     project = get_project(project_id, db)
-    try:
-        run = create_export(db, project, body.include_face_crops)
-        return {"id": run.id, "status": run.status, "export_path": run.export_path, "manifest_path": run.manifest_path}
-    except FileExistsError: raise HTTPException(409, "An export with this timestamp already exists; try again in one second")
+    active = db.scalar(select(Job).where(Job.project_id == project.id, Job.kind == "export", Job.status.in_(["queued", "running"])))
+    if active:
+        return active
+    job = Job(project_id=project.id, kind="export", message="Waiting to export")
+    db.add(job)
+    db.commit()
+    threading.Thread(target=_run_export, args=(job.id, body.include_face_crops), daemon=True).start()
+    return job
+
+
+def _run_export(job_id: str, include_face_crops: bool):
+    with SessionLocal() as db:
+        job = db.get(Job, job_id)
+        project = db.get(Project, job.project_id)
+        job.status = "running"
+        job.progress = 0.01
+        job.message = "Starting export"
+        db.commit()
+
+        def progress(value, message):
+            db.refresh(job)
+            job.progress = value
+            job.message = message
+            db.commit()
+
+        run = None
+        try:
+            for attempt in range(4):
+                try:
+                    run = create_export(db, project, include_face_crops, progress)
+                    break
+                except OperationalError as exc:
+                    db.rollback()
+                    if "database is locked" not in str(exc).lower() or attempt == 3:
+                        raise
+                    job.progress = 0.02
+                    job.message = "Waiting for the local database"
+                    db.commit()
+                    time.sleep(0.35 * (attempt + 1))
+                except FileExistsError:
+                    db.rollback()
+                    raise RuntimeError("An export with this timestamp already exists; try again in one second")
+            job.status = "completed"
+            job.progress = 1
+            job.message = f"Export complete: {run.export_path}" if run else "Export complete"
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            with SessionLocal() as failure_db:
+                failed = failure_db.get(Job, job_id)
+                failed.status = "failed"
+                failed.progress = 0
+                failed.message = str(exc)
+                failure_db.commit()
+
+
+@app.post("/api/projects/{project_id}/export-now")
+def export_project_now(project_id: str, body: ExportRequest, db: Session = Depends(get_db)):
+    project = get_project(project_id, db)
+    for attempt in range(4):
+        try:
+            run = create_export(db, project, body.include_face_crops)
+            return {
+                "id": run.id,
+                "status": run.status,
+                "export_path": run.export_path,
+                "manifest_path": run.manifest_path,
+            }
+        except OperationalError as exc:
+            db.rollback()
+            if "database is locked" not in str(exc).lower() or attempt == 3:
+                raise
+            time.sleep(0.35 * (attempt + 1))
+        except FileExistsError:
+            db.rollback()
+            raise HTTPException(
+                409,
+                "An export with this timestamp already exists; try again in one second",
+            )
 
 
 @app.post("/api/projects/{project_id}/archive", response_model=ProjectOut)
